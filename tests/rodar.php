@@ -10,6 +10,7 @@ require __DIR__ . '/../src/Conversa.php';
 require __DIR__ . '/../src/WhatsApp.php';
 require __DIR__ . '/../src/Webhook.php';
 require __DIR__ . '/../src/Limite.php';
+require __DIR__ . '/../src/Verificador.php';
 
 $falhas = 0; $total = 0;
 function teste(string $nome, callable $f): void {
@@ -287,6 +288,18 @@ teste('diagnóstico sem conteúdo', function () use ($CFG) {
     if (str_contains($l, 'SEGREDO') || str_contains($l, NUM)) throw new Exception('vazou conteúdo');
     contem('assinatura nao confere', Webhook::diagnostico('POST', $corpo, 'sha256=x', $CFG, Webhook::tratar('POST', [], $corpo, 'sha256=x', $CFG)));
     igual('', Webhook::diagnostico('GET', '', '', $CFG, ['status' => 403, 'mensagens' => []]));
+});
+
+teste('verificador: exige token e não mostra o token de acesso', function () use ($CFG) {
+    $cfg = $CFG + ['id_numero' => '111', 'token_acesso' => 'TOKEN-SECRETO'];
+    igual(false, Verificador::permitido([], $cfg));
+    igual(false, Verificador::permitido(['verificar' => 'x'], $cfg));
+    igual(true, Verificador::permitido(['verificar' => 'tok123'], $cfg));
+    $chamadas = [];
+    $http = function ($m, $c, $d) use (&$chamadas) { $chamadas[] = "$m $c"; return ['http' => 200, 'resposta' => ['ok' => true]]; };
+    $out = Verificador::executar(['verificar' => 'tok123', 'conta' => '222', 'acao' => 'assinar'], $cfg, $http);
+    igual(['POST /222/subscribed_apps', 'GET /111?fields=display_phone_number,verified_name,name_status,status,platform_type,code_verification_status,quality_rating,account_mode,messaging_limit_tier', 'GET /222/subscribed_apps'], $chamadas);
+    if (str_contains($out, 'TOKEN-SECRETO')) throw new Exception('vazou token');
 });
 
 echo "\n{$total} testes, {$falhas} falha(s)\n";
