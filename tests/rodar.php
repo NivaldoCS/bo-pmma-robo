@@ -296,9 +296,14 @@ teste('verificador: exige token e não mostra o token de acesso', function () us
     igual(false, Verificador::permitido(['verificar' => 'x'], $cfg));
     igual(true, Verificador::permitido(['verificar' => 'tok123'], $cfg));
     $chamadas = [];
-    $http = function ($m, $c, $d) use (&$chamadas) { $chamadas[] = "$m $c"; return ['http' => 200, 'resposta' => ['ok' => true]]; };
-    $out = Verificador::executar(['verificar' => 'tok123', 'conta' => '222', 'acao' => 'assinar'], $cfg, $http);
-    igual(['POST /222/subscribed_apps', 'GET /111?fields=display_phone_number,verified_name,name_status,status,platform_type,code_verification_status,quality_rating,account_mode,messaging_limit_tier', 'GET /222/subscribed_apps'], $chamadas);
+    $http = function ($m, $c, $d) use (&$chamadas) {
+        $chamadas[] = "$m " . strtok($c, '?');
+        if (str_starts_with($c, '/debug_token')) return ['http' => 200, 'resposta' => ['data' => ['is_valid' => true, 'granular_scopes' => [['scope' => 'whatsapp_business_messaging', 'target_ids' => ['333']]]]]];
+        return ['http' => 200, 'resposta' => ['ok' => true]];
+    };
+    $out = Verificador::executar(['verificar' => 'tok123', 'acao' => 'assinar'], $cfg, $http);
+    igual(['GET /debug_token', 'POST /333/subscribed_apps', 'GET /111', 'GET /333/subscribed_apps', 'GET /333/phone_numbers'], $chamadas);
+    contem('"333"', $out);
     if (str_contains($out, 'TOKEN-SECRETO')) throw new Exception('vazou token');
 });
 
