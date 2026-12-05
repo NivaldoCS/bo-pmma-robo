@@ -8,6 +8,42 @@ ini_set('display_errors', '0');
 header('X-Robots-Tag: noindex, nofollow');
 header('Cache-Control: no-store');
 
+// config fora da pasta pública, se existir; senão, ao lado (protegida pelo .htaccess)
+$arqConfig = is_file(__DIR__ . '/../bo-pmma-robo-config.php') ? __DIR__ . '/../bo-pmma-robo-config.php' : __DIR__ . '/config.php';
+if (!is_file($arqConfig)) { http_response_code(503); exit; }
+$cfg = require $arqConfig;
+if (!is_array($cfg)) { http_response_code(503); exit; }
+date_default_timezone_set((string) ($cfg['fuso'] ?? 'America/Fortaleza'));
+
+// atualização: descompacta atualizacao.zip enviado para esta pasta (só com o token de verificação)
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET' && isset($_GET['atualizar']) && ($cfg['token_verificacao'] ?? '') !== ''
+    && hash_equals((string) $cfg['token_verificacao'], (string) $_GET['atualizar'])) {
+    header('Content-Type: text/plain; charset=utf-8');
+    $zip = __DIR__ . '/atualizacao.zip';
+    if (!is_file($zip)) { echo "Envie o arquivo atualizacao.zip para esta pasta e abra este endereço de novo.\n"; exit; }
+    if (!class_exists('ZipArchive')) { echo "O PHP deste servidor não tem a extensão zip. Me avise.\n"; exit; }
+    $z = new ZipArchive();
+    if ($z->open($zip) !== true) { echo "Não consegui abrir o atualizacao.zip (arquivo incompleto?). Envie de novo.\n"; exit; }
+    $ok = 0; $pulados = [];
+    for ($i = 0; $i < $z->numFiles; $i++) {
+        $nome = (string) $z->getNameIndex($i);
+        $limpo = ltrim(str_replace('\\', '/', $nome), '/');
+        // nunca sobrescreve as chaves nem os dados; nada fora desta pasta
+        if ($limpo === '' || str_contains($limpo, '..') || preg_match('#^(config\.php|dados/)#', $limpo) || !preg_match('#^[A-Za-z0-9_./-]+$#', $limpo)) { $pulados[] = $limpo; continue; }
+        $destino = __DIR__ . '/' . $limpo;
+        if (str_ends_with($limpo, '/')) { if (!is_dir($destino)) mkdir($destino, 0755, true); continue; }
+        if (!is_dir(dirname($destino))) mkdir(dirname($destino), 0755, true);
+        $conteudo = $z->getFromIndex($i);
+        if ($conteudo === false || file_put_contents($destino . '.novo', $conteudo) === false || !rename($destino . '.novo', $destino)) { $pulados[] = $limpo; continue; }
+        $ok++;
+    }
+    $z->close();
+    unlink($zip);
+    echo "Atualização concluída: {$ok} arquivos.\n";
+    if ($pulados) echo 'Ignorados: ' . implode(', ', $pulados) . "\n";
+    exit;
+}
+
 require __DIR__ . '/src/Rotulos.php';
 require __DIR__ . '/src/Relatorio.php';
 require __DIR__ . '/src/Armazem.php';
@@ -16,13 +52,9 @@ require __DIR__ . '/src/WhatsApp.php';
 require __DIR__ . '/src/Webhook.php';
 require __DIR__ . '/src/Limite.php';
 require __DIR__ . '/src/Verificador.php';
+require __DIR__ . '/src/Bo/Estado.php';
+require __DIR__ . '/src/Bo/Complemento.php';
 
-// config fora da pasta pública, se existir; senão, ao lado (protegida pelo .htaccess)
-$arqConfig = is_file(__DIR__ . '/../bo-pmma-robo-config.php') ? __DIR__ . '/../bo-pmma-robo-config.php' : __DIR__ . '/config.php';
-if (!is_file($arqConfig)) { http_response_code(503); exit; }
-$cfg = require $arqConfig;
-if (!is_array($cfg)) { http_response_code(503); exit; }
-date_default_timezone_set((string) ($cfg['fuso'] ?? 'America/Fortaleza'));
 
 // verificação junto à Meta (só com o token de verificação)
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET' && Verificador::permitido($_GET, $cfg)) {
@@ -60,7 +92,20 @@ try {
     $armazem->limpar();
     $zap = new WhatsApp((string) $cfg['token_acesso'], (string) $cfg['id_numero'], (string) ($cfg['graph_versao'] ?? 'v23.0'));
     $limite = new Limite($pasta . '/limite.json', (int) ($cfg['limite_mensal'] ?? 900));
-    Webhook::enviar(Webhook::responder($r['mensagens'], $armazem, $cfg), $limite, fn ($para, $texto) => $zap->enviarTexto($para, $texto));
+    // gerador do PDF (bibliotecas carregadas só quando precisa)
+    $gerarPdf = function (array $estadoBo): array {
+        require_once __DIR__ . '/lib/fpdf/fpdf.php';
+        require_once __DIR__ . '/lib/fpdi/src/autoload.php';
+        require_once __DIR__ . '/src/Bo/Mapa.php';
+        require_once __DIR__ . '/src/Bo/Gerador.php';
+        return (new BoGerador(__DIR__ . '/modelos'))->gerar($estadoBo);
+    };
+    Webhook::enviar(
+        Webhook::responder($r['mensagens'], $armazem, $cfg, $gerarPdf),
+        $limite,
+        fn ($para, $texto) => $zap->enviarTexto($para, $texto),
+        fn ($para, $doc) => $zap->enviarDocumento($para, $doc['bytes'], $doc['nome'], $doc['legenda'] ?? '')
+    );
 } catch (Throwable $e) {
     // sem conteúdo da conversa no registro
     error_log('bo-pmma-robo: erro ' . get_class($e) . ' em ' . basename($e->getFile()) . ':' . $e->getLine());

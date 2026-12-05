@@ -11,6 +11,12 @@ require __DIR__ . '/../src/WhatsApp.php';
 require __DIR__ . '/../src/Webhook.php';
 require __DIR__ . '/../src/Limite.php';
 require __DIR__ . '/../src/Verificador.php';
+require __DIR__ . '/../src/Bo/Estado.php';
+require __DIR__ . '/../src/Bo/Complemento.php';
+require __DIR__ . '/../src/Bo/Mapa.php';
+require __DIR__ . '/../src/Bo/Gerador.php';
+require __DIR__ . '/../lib/fpdf/fpdf.php';
+require __DIR__ . '/../lib/fpdi/src/autoload.php';
 
 $falhas = 0; $total = 0;
 function teste(string $nome, callable $f): void {
@@ -158,8 +164,10 @@ teste('textos longos são divididos nas quebras de linha', function () {
 });
 
 // ---------- conversa ----------
+function gerador(): callable { return fn (array $e) => (new BoGerador(__DIR__ . '/../modelos'))->gerar($e); }
+
 teste('conversa completa nas 7 etapas', function () use ($CFG, $AGORA) {
-    $c = new Conversa(new Armazem(pasta(), 'x'), $CFG, $AGORA);
+    $c = new Conversa(new Armazem(pasta(), 'x'), $CFG, $AGORA, gerador());
     $r = falar($c, 'oi');
     contem('*novo*', $r[0]);
     $r = falar($c, 'Novo');
@@ -186,6 +194,13 @@ teste('conversa completa nas 7 etapas', function () use ($CFG, $AGORA) {
     $r = falar($c, 'Partes conduzidas à delegacia de plantão.');
     contem('7/7', $r[0]);
     $r = falar($c, "A guarnição foi acionada...\nNo local, a vítima relatou...");
+    contem('Últimos dados para o BO', $r[0]);
+    contem("TIPO:\nAMBIENTE:\nCOMUNICAÇÃO:", $r[1]);
+    $r = falar($c, "TIPO: 1\nAMBIENTE: via pública\nCOMUNICAÇÃO: =\nATENDIMENTO: 21:40\nFECHAMENTO: 04/12 23h10\nFOTOGRAFADO: não\nPC ACIONADA: sim\nPC NO LOCAL: não\nIC NO LOCAL: não\nDISPARO: não");
+    contem('Confira o PDF', $r[1]);
+    igual('documento', $r[0]['tipo']);
+    contem('%PDF', substr($r[0]['bytes'], 0, 5));
+    $r = falar($c, 'ver');
     $rel = $r[0];
     contem('*TÍTULO DA OCORRÊNCIA:* Ameaça', $rel);
     contem('*HORA:* 21:30', $rel);
@@ -193,12 +208,10 @@ teste('conversa completa nas 7 etapas', function () use ($CFG, $AGORA) {
     contem("Tel.: (99) 90000-0000\n\nJOANA TESTE", $rel);
     contem("*ACUSADO:*\nJOSÉ TESTE", $rel);
     contem("*HISTÓRICO:*\nA guarnição foi acionada...", $rel);
-    contem('*ok*', $r[1]);
-    $r = falar($c, "HORA: 22h\nPONTO DE REFERÊNCIA: ao lado do mercado");
-    contem('Corrigido: HORA, PONTO DE REFERÊNCIA', $r[0]);
-    contem('*HORA:* 22:00', $r[1]);
-    contem('ao lado do mercado', $r[1]);
-    file_put_contents(sys_get_temp_dir() . '/robo-relatorio-exemplo.txt', $r[1]);
+    file_put_contents(sys_get_temp_dir() . '/robo-relatorio-exemplo.txt', $rel);
+    $r = falar($c, "HORA: 22h\nTIPO: 2");
+    contem('Corrigido: HORA, TIPO', $r[0]);
+    igual('documento', $r[1]['tipo']);
     $r = falar($c, 'ok');
     contem('apagados', $r[0]);
     contem('*novo*', falar($c, 'ver')[0], 'depois de encerrar não sobra nada');
@@ -225,17 +238,23 @@ teste('campos obrigatórios e data inválida', function () use ($CFG, $AGORA) {
     contem('apagados', $r[0]);
 });
 teste('relatório colado: pergunta só o que falta', function () use ($CFG, $AGORA) {
-    $c = new Conversa(new Armazem(pasta(), 'x'), $CFG, $AGORA);
+    $c = new Conversa(new Armazem(pasta(), 'x'), $CFG, $AGORA, gerador());
     $colado = Relatorio::CABECALHO_PADRAO . "\n\n*TÍTULO DA OCORRÊNCIA:* Lesão corporal\n\n*EQUIPE:*\nSgt Fulano\n\n*B.O*:\n*DATA:* 03/12/2026\n*HORA:* 23:10\n*LOCAL:* Povoado Teste, zona rural, Barão de Grajaú MA.\n\n"
         . "*VÍTIMA:*\nANA TESTE\n\n*ACUSADO:*\n\n*HISTÓRICO:*\nTexto do fato.\n" . Relatorio::RODAPE_PADRAO;
     $r = falar($c, $colado);
     contem('Relatório recebido', $r[0]);
     contem('6/7', $r[1], 'só falta o procedimento');
     $r = falar($c, 'Vítima orientada a procurar a delegacia.');
+    contem('Últimos dados', $r[0]);
+    $r = falar($c, "TIPO: comunicação\nAMBIENTE: interior\nCOMUNICAÇÃO: 03/12 23:15\nATENDIMENTO: 03/12 23:30\nFECHAMENTO: agora");
+    contem('FOTOGRAFADO:', $r[count($r) - 1]);
+    if (str_contains($r[count($r) - 1], 'TIPO:')) throw new Exception('perguntou de novo o que já foi respondido');
+    $r = falar($c, "FOTOGRAFADO: sim\nPC ACIONADA: não\nPC NO LOCAL: não\nIC NO LOCAL: não\nDISPARO: sim 2");
+    igual('documento', $r[0]['tipo']);
+    $r = falar($c, 'ver');
     contem('*TÍTULO DA OCORRÊNCIA:* Lesão corporal', $r[0]);
     contem("*HISTÓRICO:*\nTexto do fato.\n*CPAI/9", $r[0]);
     igual(1, substr_count($r[0], 'CPAI/9'), 'rodapé não duplica');
-    contem('Relatório pronto', $r[1]);
 });
 teste('áudio e foto não são aceitos', function () use ($CFG, $AGORA) {
     $c = new Conversa(new Armazem(pasta(), 'x'), $CFG, $AGORA);
@@ -305,6 +324,57 @@ teste('verificador: exige token e não mostra o token de acesso', function () us
     igual(['GET /debug_token', 'POST /333/subscribed_apps', 'GET /111', 'GET /333/subscribed_apps', 'GET /333/phone_numbers'], $chamadas);
     contem('"333"', $out);
     if (str_contains($out, 'TOKEN-SECRETO')) throw new Exception('vazou token');
+});
+
+teste('complementos do BO: leitura das respostas', function () use ($AGORA) {
+    $fato = ['data' => '04/12/2026', 'hora' => '21:30'];
+    [$bo, $erros, $vistos] = BoComplemento::analisar("TIPO: 1 e 2\nAMBIENTE: Via Pública\nCOMUNICAÇÃO: =\nATENDIMENTO: 2140\nFECHAMENTO: agora\nFOTOGRAFADO: Não\nDISPARO: sim, 3 disparos\nSITUAÇÃO DOS OBJETOS: apreendidos", [], $fato, $AGORA);
+    igual([], $erros);
+    igual(['comunicacao', 'prisao_apreensao'], $bo['bo_tipos']);
+    igual('via_publica', $bo['bo_ambiente']);
+    igual($fato, $bo['bo_comunicacao']);
+    igual(['data' => '04/12/2026', 'hora' => '21:40'], $bo['bo_atendimento']);
+    igual(['data' => '04/12/2026', 'hora' => '21:30'], $bo['bo_fechamento']);
+    igual('nao', $bo['bo_sn']['fotografado']);
+    igual(['sim', '3'], [$bo['bo_sn']['disparo'], $bo['bo_disparo_qtd']]);
+    igual(1, $bo['bo_objetos_participacao']);
+    [, $erros] = BoComplemento::analisar("TIPO: xyz\nATENDIMENTO: ontem cedo", [], $fato, $AGORA);
+    igual(['tipo', 'atendimento'], array_keys($erros));
+    igual(['tipo', 'ambiente', 'comunicacao', 'atendimento', 'fechamento', 'fotografado', 'pc_acionada', 'pc_no_local', 'ic_no_local', 'disparo'], BoComplemento::pendentes([], []));
+    igual(['objetos'], array_values(array_intersect(['objetos'], BoComplemento::pendentes(['objetos' => '1 faca'], []))));
+    igual([], array_values(array_intersect(['objetos'], BoComplemento::pendentes(['objetos' => '1 faca (apreendido)'], []))));
+});
+teste('estado do BO a partir do relatório', function () {
+    $s = Rotulos::analisar((string) shell_exec('php ' . escapeshellarg(__DIR__ . '/exemplo_completo.php')), Relatorio::RODAPE_PADRAO)['secoes'];
+    $e = BoEstado::montar($s, ['bo_tipos' => ['comunicacao']]);
+    igual('1234/2026', $e['ocorrencia']['numeroBo']);
+    igual(['Ameaça', 'Lesão corporal', ''], array_column($e['ocorrencia']['fatos'], 'descricao'));
+    igual(['Rua das Flores', '10', 'Centro', 'Barão de Grajaú'], [$e['local']['logradouro'], $e['local']['numero'], $e['local']['bairro'], $e['local']['municipio']]);
+    igual(['-6.7512', '-43.0234'], [$e['local']['latitude'], $e['local']['longitude']]);
+    igual(['ofendido', 'autor_do_fato', 'testemunha'], array_map(fn ($x) => $x['participacao'][0], $e['envolvidos']));
+    igual('000.000.000-00', $e['envolvidos'][0]['cpf']);
+    igual('01/01/1990', $e['envolvidos'][0]['nascimento']);
+    igual(['99', '90000-0000'], [$e['envolvidos'][0]['res']['telDdd'], $e['envolvidos'][0]['res']['telNumero']]);
+    igual(['Sgt Fulano Teste', 'Sd Beltrano Teste'], array_map(fn ($p) => "{$p['posto']} {$p['nome']}", $e['equipe']));
+    igual('ABC1D23', $e['veiculos'][0]['placa']);
+    igual([1, 'faca', '1'], [$e['objetos'][0]['participacao'], $e['objetos'][0]['descricao'], $e['objetos'][0]['quantidade']]);
+});
+teste('gera o PDF: BO + fichas, continuação do relato longo', function () {
+    $s = Rotulos::analisar((string) shell_exec('php ' . escapeshellarg(__DIR__ . '/exemplo_completo.php')), Relatorio::RODAPE_PADRAO)['secoes'];
+    $s['historico'] = str_repeat('Texto longo do histórico com várias palavras acentuadas: ação, órgão, você. ', 120);
+    $r = (new BoGerador(__DIR__ . '/../modelos'))->gerar(BoEstado::montar($s, ['bo_tipos' => ['comunicacao']]));
+    contem('%PDF', substr($r['bytes'], 0, 5));
+    igual('OCORRENCIA_1234-2026.pdf', $r['nome']);
+    igual(['E-1', 'E-2', 'E-3', 'V-1 (sem envolvido vinculado)'], $r['fichas']);
+    if ($r['paginas'] < 11) throw new Exception('esperava BO (2) + continuação + 4 fichas (8): ' . $r['paginas']);
+    $txt = sys_get_temp_dir() . '/robo-teste.pdf';
+    file_put_contents($txt, $r['bytes']);
+    $extraido = (string) shell_exec('pdftotext -layout ' . escapeshellarg($txt) . ' - 2>/dev/null');
+    if ($extraido !== '') {
+        contem('FOLHA DE CONTINUAÇÃO - BOLETIM DE OCORRÊNCIA', $extraido);
+        contem('MARIA TESTE', $extraido);
+        contem('Rua das Flores (-6.7512, -43.0234)', $extraido);
+    }
 });
 
 echo "\n{$total} testes, {$falhas} falha(s)\n";

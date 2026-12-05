@@ -1,6 +1,6 @@
 # Robô do BO PMMA (WhatsApp)
 
-Robô de WhatsApp para preencher o relatório de ocorrência do 2º Pelotão (35º BPM) pelo próprio WhatsApp. Ele faz as perguntas em 7 etapas curtas e devolve o **relatório no modelo do grupo**. Você cola esse relatório no site [BO PMMA](https://github.com/NivaldoCS/bo-pmma), em **Criar BO pelo WhatsApp**, e o site gera o PDF no celular, como já faz hoje.
+Robô de WhatsApp que transforma o relatório de ocorrência do 2º Pelotão (35º BPM) no **BO em PDF**, direto na conversa. Você cola o relatório no modelo do grupo (ou responde 7 etapas curtas), o robô pergunta só o que o BO exige e o relatório não traz (tipo, ambiente, horários de comunicação/atendimento/fechamento, perguntas de sim/não) e devolve o PDF com o BO e as fichas dos envolvidos e veículos, nos modelos oficiais, com folha de continuação quando o texto não cabe. É o mesmo preenchimento do site [BO PMMA](https://github.com/NivaldoCS/bo-pmma), refeito em PHP.
 
 - **Uso pessoal:** só responde aos números autorizados no `config.php`. Os outros são ignorados.
 - **Custo:** roda numa hospedagem PHP comum (Locaweb Hospedagem GO) e usa a WhatsApp Cloud API da Meta. As respostas a quem escreveu para o robô entram na faixa grátis da Meta.
@@ -41,6 +41,12 @@ src/Conversa.php     etapas, validações (data, hora, coordenadas)
 src/Armazem.php      conversa em andamento, cifrada e temporária
 src/WhatsApp.php     assinatura, leitura e envio pela Cloud API
 src/Webhook.php      respostas HTTP (verificação, POST) e envio
+src/Bo/Estado.php    relatório -> dados do BO (mesmo formato do site)
+src/Bo/Complemento.php  campos do BO que o relatório não traz
+src/Bo/Mapa.php      dados -> campos dos modelos (cópia de js/pdf/mapa.js)
+src/Bo/Gerador.php   PDF sobre os modelos (FPDF + FPDI), com continuação
+modelos/             modelos oficiais do BO e das fichas + posição dos campos
+lib/                 FPDF e FPDI (licenças incluídas)
 src/Limite.php       para antes de sair das mensagens grátis do mês
 tests/               testes (dados fictícios)
 docs/PASSO_A_PASSO.md  instalação pelo iPhone
@@ -51,10 +57,12 @@ docs/PASSO_A_PASSO.md  instalação pelo iPhone
 Veja **[docs/PASSO_A_PASSO.md](docs/PASSO_A_PASSO.md)**. Para gerar o pacote da hospedagem:
 
 ```
-./ferramentas/empacotar.sh   # cria dist/bo-pmma-robo.zip
+./ferramentas/empacotar.sh   # cria dist/bo-pmma-robo.zip e dist/atualizacao.zip
 ```
 
-Requisitos: PHP 8.0 ou mais novo, com `openssl`, `curl` e `mbstring`, e HTTPS no endereço.
+**Atualizar** sem enviar arquivo por arquivo: envie `atualizacao.zip` para a pasta do robô e abra `https://SEU-ENDERECO/?atualizar=SEU_TOKEN_DE_VERIFICACAO`. O `config.php` e a pasta `dados/` nunca são sobrescritos.
+
+Requisitos: PHP 8.0 ou mais novo, com `openssl`, `curl`, `mbstring`, `iconv` e `zip`, e HTTPS no endereço.
 
 ## Testes
 
