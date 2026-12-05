@@ -17,7 +17,7 @@ DirectoryIndex index.php
   </IfModule>
 </FilesMatch>
 
-<FilesMatch "^(index\.php)?$">
+<FilesMatch "^(index\.php|privacidade\.html)?$">
   <IfModule mod_authz_core.c>
     Require all granted
   </IfModule>
