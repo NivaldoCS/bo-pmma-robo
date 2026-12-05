@@ -28,8 +28,12 @@ final class Conversa
 
     private DateTimeImmutable $agora;
 
-    public function __construct(private Armazem $armazem, private array $cfg = [], ?DateTimeImmutable $agora = null)
+    /** @var callable|null fn(array $estadoBo): array{bytes:string,nome:string,paginas:int,fichas:array} */
+    private $gerarPdf;
+
+    public function __construct(private Armazem $armazem, private array $cfg = [], ?DateTimeImmutable $agora = null, ?callable $gerarPdf = null)
     {
+        $this->gerarPdf = $gerarPdf;
         $fuso = new DateTimeZone((string) ($cfg['fuso'] ?? 'America/Fortaleza'));
         $this->agora = $agora ? $agora->setTimezone($fuso) : new DateTimeImmutable('now', $fuso);
     }
@@ -61,7 +65,10 @@ final class Conversa
         }
 
         if (in_array($cmd, ['VER', 'RESUMO', 'RELATORIO', 'MOSTRAR'], true)) {
-            $etapa = $estado['etapa'] === 'revisao' ? 'revisão' : ('etapa ' . (array_search($estado['etapa'], array_keys(self::ETAPAS), true) + 1) . '/7');
+            $etapa = match ($estado['etapa']) {
+                'revisao' => 'revisão', 'complementos' => 'etapa final (dados do BO)',
+                default => 'etapa ' . (array_search($estado['etapa'], array_keys(self::ETAPAS), true) + 1) . '/7',
+            };
             return [$this->relatorio($estado), "Você está na {$etapa}. Continue de onde parou."];
         }
 
@@ -78,6 +85,7 @@ final class Conversa
         }
 
         if ($estado['etapa'] === 'revisao') return $this->revisar($numero, $estado, $texto, $cmd);
+        if ($estado['etapa'] === 'complementos') return $this->complementar($numero, $estado, $texto, $cmd);
 
         if ($cmd === 'VOLTAR') {
             $chaves = array_keys(self::ETAPAS);
@@ -185,17 +193,89 @@ final class Conversa
             $estado['etapa'] = 'historico';
             return $this->salvarE($numero, $estado, $this->perguntar('historico', $estado));
         }
-        $lido = Rotulos::analisar($texto, $this->rodape());
-        if (!$lido['rotulos']) {
-            return ["Para corrigir, mande o campo com o valor certo, ex.: *HORA: 14:30* (pode mandar vários de uma vez).\nPara encerrar e apagar os dados daqui: *ok*."];
+        [$bo, $errosBo, $vistosBo] = BoComplemento::analisar($texto, $estado['bo'] ?? [], $this->fato($estado), $this->agora);
+        $semBo = implode("\n", array_filter(preg_split('/\r\n|\r|\n/', $texto) ?: [], fn ($l) => BoComplemento::identificar($l) === null));
+        $lido = Rotulos::analisar($semBo, $this->rodape());
+        if (!$lido['rotulos'] && !$vistosBo) {
+            return ["Para corrigir, mande o campo com o valor certo, ex.: *HORA: 14:30* ou *TIPO: 2* (pode mandar vários de uma vez).\nPara encerrar e apagar os dados daqui: *ok*."];
         }
+        $estado['bo'] = $bo;
         $estado['secoes'] = $this->mesclar($estado['secoes'], $lido['secoes'], false);
-        $erros = $this->normalizar($estado);
-        $resp = ['✏️ Corrigido: ' . $this->nomes(array_values(array_unique($lido['rotulos']))) . '.'];
+        $erros = array_merge($this->normalizar($estado), $errosBo);
+        $nomes = array_merge(array_map(fn ($k) => Rotulos::rotulo($k), array_unique($lido['rotulos'])), array_map(fn ($k) => BoComplemento::CAMPOS[$k][0], $vistosBo));
+        $resp = ['✏️ Corrigido: ' . implode(', ', $nomes) . '.'];
         if ($erros) $resp[] = implode("\n", $erros);
-        $resp[] = $this->relatorio($estado);
-        $resp[] = $this->instrucoesRevisao();
+        return $this->finalizar($numero, $estado, $resp);
+    }
+
+    private function complementar(string $numero, array $estado, string $texto, string $cmd): array
+    {
+        if ($cmd === 'VOLTAR') {
+            $estado['etapa'] = 'historico';
+            return $this->salvarE($numero, $estado, $this->perguntar('historico', $estado));
+        }
+        [$bo, $errosBo, $vistosBo] = BoComplemento::analisar($texto, $estado['bo'] ?? [], $this->fato($estado), $this->agora);
+        $semBo = implode("\n", array_filter(preg_split('/\r\n|\r|\n/', $texto) ?: [], fn ($l) => BoComplemento::identificar($l) === null));
+        $lido = Rotulos::analisar($semBo, $this->rodape());
+        if (!$vistosBo && !$lido['rotulos']) {
+            return ['Não reconheci. Copie o modelo, preencha e envie mantendo os rótulos (como *TIPO:*).', $this->modeloComplementos($estado)];
+        }
+        $estado['bo'] = $bo;
+        if ($lido['rotulos']) $estado['secoes'] = $this->mesclar($estado['secoes'], $lido['secoes'], false);
+        $erros = array_merge($this->normalizar($estado), $errosBo);
+        return $this->finalizar($numero, $estado, $erros ? [implode("\n", $erros)] : []);
+    }
+
+    /** Depois do relatório: pergunta o que o BO exige; se não faltar nada, gera e envia o PDF. */
+    private function finalizar(string $numero, array $estado, array $resp): array
+    {
+        $estado['bo'] = $estado['bo'] ?? [];
+        $faltam = BoComplemento::pendentes($estado['secoes'], $estado['bo']);
+        $secoesFaltando = $this->secoesObrigatoriasFaltando($estado);
+        if ($faltam || $secoesFaltando) {
+            $estado['etapa'] = 'complementos';
+            $resp[] = "*Últimos dados para o BO* (o relatório não traz). Copie o modelo abaixo, preencha e envie:\n" . BoComplemento::explicacao($faltam);
+            $resp[] = BoComplemento::modelo($faltam, $secoesFaltando);
+            return $this->salvarE($numero, $estado, $resp);
+        }
+        $estado['etapa'] = 'revisao';
+        if ($this->gerarPdf === null) {
+            $resp[] = $this->relatorio($estado);
+            $resp[] = $this->instrucoesRevisao();
+            return $this->salvarE($numero, $estado, $resp);
+        }
+        try {
+            $bo = BoEstado::montar($estado['secoes'], $estado['bo'], (array) ($this->cfg['unidade_bo'] ?? []));
+            $pdf = ($this->gerarPdf)($bo);
+        } catch (Throwable $e) {
+            error_log('bo-pmma-robo: falha ao gerar PDF (' . get_class($e) . ' ' . basename($e->getFile()) . ':' . $e->getLine() . ')');
+            $resp[] = '⚠️ Não consegui gerar o PDF agora. Segue o relatório em texto.';
+            $resp[] = $this->relatorio($estado);
+            return $this->salvarE($numero, $estado, $resp);
+        }
+        $fichas = $pdf['fichas'] ? ' + fichas ' . implode(', ', array_map(fn ($f) => preg_replace('/ \(.*\)$/', '', $f), $pdf['fichas'])) : '';
+        $resp[] = ['tipo' => 'documento', 'bytes' => $pdf['bytes'], 'nome' => $pdf['nome'], 'legenda' => "BO{$fichas} – {$pdf['paginas']} páginas"];
+        $resp[] = "📄 BO gerado. Confira o PDF acima.\n"
+            . "Para corrigir, mande o campo com o valor certo (ex.: *HORA: 14:30*, *TIPO: 2*, *FECHAMENTO: 23:40*) que eu gero de novo.\n"
+            . "Quando terminar, mande *ok* para apagar os dados daqui.";
         return $this->salvarE($numero, $estado, $resp);
+    }
+
+    private function secoesObrigatoriasFaltando(array $estado): array
+    {
+        $f = [];
+        foreach (['equipe', 'historico'] as $k) if (trim((string) ($estado['secoes'][$k] ?? '')) === '') $f[] = $k;
+        return $f;
+    }
+
+    private function modeloComplementos(array $estado): string
+    {
+        return BoComplemento::modelo(BoComplemento::pendentes($estado['secoes'], $estado['bo'] ?? []), $this->secoesObrigatoriasFaltando($estado));
+    }
+
+    private function fato(array $estado): array
+    {
+        return ['data' => (string) ($estado['secoes']['data'] ?? ''), 'hora' => (string) ($estado['secoes']['hora'] ?? '')];
     }
 
     private function importar(string $numero, array $estado, string $texto): array
@@ -230,8 +310,7 @@ final class Conversa
         $estado['etapa'] = $etapa;
         $estado['ultimo'] = null;
         if ($etapa === 'revisao') {
-            $resp[] = $this->relatorio($estado);
-            $resp[] = $this->instrucoesRevisao();
+            return $this->finalizar($numero, $estado, $resp);
         } else {
             $resp = array_merge($resp, $this->perguntar($etapa, $estado));
         }
@@ -369,7 +448,7 @@ final class Conversa
             . "• Ou cole um relatório no modelo do grupo: eu pergunto só o que faltar\n"
             . "• *ver* – ver como está  • *voltar* / *pular* – navegar\n"
             . "• *cancelar* – apagar tudo\n"
-            . "No fim você recebe o relatório para colar em *Criar BO pelo WhatsApp* no site. Os dados ficam aqui no máximo {$h} h e são apagados ao encerrar.";
+            . "No fim eu pergunto só o que o BO exige e você recebe o *BO em PDF* aqui mesmo. Os dados ficam aqui no máximo {$h} h e são apagados ao encerrar.";
     }
 
     // ---------- formatos ----------

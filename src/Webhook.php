@@ -36,10 +36,10 @@ final class Webhook
     }
 
     /** Processa as mensagens autorizadas e devolve [[para, texto], ...] a enviar. */
-    public static function responder(array $mensagens, Armazem $armazem, array $cfg): array
+    public static function responder(array $mensagens, Armazem $armazem, array $cfg, ?callable $gerarPdf = null): array
     {
         $saida = [];
-        $conversa = new Conversa($armazem, $cfg);
+        $conversa = new Conversa($armazem, $cfg, null, $gerarPdf);
         foreach ($mensagens as $m) {
             if ($armazem->jaVisto($m['id'])) continue;
             foreach ($conversa->processar($m['de'], $m) as $texto) $saida[] = [$m['de'], $texto];
@@ -51,11 +51,20 @@ final class Webhook
      * Envia respeitando o limite mensal. Cada pedaço de texto conta como 1 mensagem.
      * Quando o limite acaba, manda um único aviso e para até o próximo mês.
      * @param callable(string,string):bool $enviar
+     * @param callable(string,array):bool|null $enviarDoc
      */
-    public static function enviar(array $pares, Limite $limite, callable $enviar): int
+    public static function enviar(array $pares, Limite $limite, callable $enviar, ?callable $enviarDoc = null): int
     {
         $enviadas = 0;
         foreach ($pares as [$para, $texto]) {
+            if (is_array($texto)) {
+                $r = $limite->reservar(1);
+                if ($r === 'aviso') { $enviar($para, Limite::AVISO); return $enviadas + 1; }
+                if ($r === 'parado') return $enviadas;
+                if ($enviarDoc && !$enviarDoc($para, $texto)) $enviar($para, '⚠️ Não consegui enviar o PDF. Tente de novo mandando *ver* ou corrija um campo para gerar outra vez.');
+                $enviadas++;
+                continue;
+            }
             $partes = WhatsApp::dividir($texto);
             $r = $limite->reservar(count($partes));
             if ($r === 'aviso') { $enviar($para, Limite::AVISO); return $enviadas + 1; }

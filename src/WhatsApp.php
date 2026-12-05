@@ -98,6 +98,42 @@ final class WhatsApp
         return $ok;
     }
 
+    /** Envia um PDF: sobe o arquivo para a Meta e manda como documento. */
+    public function enviarDocumento(string $para, string $bytes, string $nome, string $legenda = ''): bool
+    {
+        $url = 'https://graph.facebook.com/' . rawurlencode($this->versao) . '/' . rawurlencode($this->idNumero) . '/media';
+        $tmp = null;
+        if (class_exists('CURLStringFile')) {
+            $arquivo = new CURLStringFile($bytes, $nome, 'application/pdf');
+        } else {
+            $tmp = tempnam(sys_get_temp_dir(), 'bo');
+            file_put_contents($tmp, $bytes);
+            $arquivo = new CURLFile($tmp, 'application/pdf', $nome);
+        }
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [
+            CURLOPT_POST => true,
+            CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . $this->token],
+            CURLOPT_POSTFIELDS => ['messaging_product' => 'whatsapp', 'type' => 'application/pdf', 'file' => $arquivo],
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT => 60,
+        ]);
+        $resp = curl_exec($ch);
+        $codigo = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+        if ($tmp !== null) { @file_put_contents($tmp, str_repeat("\0", strlen($bytes))); @unlink($tmp); }
+        $id = is_string($resp) ? (json_decode($resp, true)['id'] ?? '') : '';
+        if ($codigo < 200 || $codigo >= 300 || $id === '') {
+            $erro = is_string($resp) ? (json_decode($resp, true)['error']['code'] ?? '?') : 'rede';
+            error_log("bo-pmma-robo: upload do PDF falhou (HTTP {$codigo}, erro {$erro})");
+            return false;
+        }
+        return $this->post([
+            'messaging_product' => 'whatsapp', 'to' => $para, 'type' => 'document',
+            'document' => ['id' => $id, 'filename' => $nome, 'caption' => $legenda],
+        ]);
+    }
+
     private function post(array $dados): bool
     {
         $url = 'https://graph.facebook.com/' . rawurlencode($this->versao) . '/' . rawurlencode($this->idNumero) . '/messages';
