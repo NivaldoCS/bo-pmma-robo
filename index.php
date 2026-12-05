@@ -15,6 +15,7 @@ require __DIR__ . '/src/Conversa.php';
 require __DIR__ . '/src/WhatsApp.php';
 require __DIR__ . '/src/Webhook.php';
 require __DIR__ . '/src/Limite.php';
+require __DIR__ . '/src/Verificador.php';
 
 // config fora da pasta pública, se existir; senão, ao lado (protegida pelo .htaccess)
 $arqConfig = is_file(__DIR__ . '/../bo-pmma-robo-config.php') ? __DIR__ . '/../bo-pmma-robo-config.php' : __DIR__ . '/config.php';
@@ -22,6 +23,13 @@ if (!is_file($arqConfig)) { http_response_code(503); exit; }
 $cfg = require $arqConfig;
 if (!is_array($cfg)) { http_response_code(503); exit; }
 date_default_timezone_set((string) ($cfg['fuso'] ?? 'America/Fortaleza'));
+
+// verificação junto à Meta (só com o token de verificação)
+if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET' && Verificador::permitido($_GET, $cfg)) {
+    header('Content-Type: text/plain; charset=utf-8');
+    echo Verificador::executar($_GET, $cfg, Verificador::httpReal($cfg));
+    exit;
+}
 
 try {
     $corpo = (string) file_get_contents('php://input');
