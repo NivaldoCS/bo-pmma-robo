@@ -4,6 +4,8 @@ Options -Indexes
 # Desliga as regras de reescrita do portal (public_html/.htaccess), que senão valem aqui também.
 <IfModule mod_rewrite.c>
   RewriteEngine On
+  # a política é entregue pelo index.php (sempre 200); o arquivo .html fica de reserva
+  RewriteRule ^privacidade\.html$ index.php?privacidade [L,QSA]
 </IfModule>
 DirectoryIndex index.php
 
@@ -26,3 +28,10 @@ DirectoryIndex index.php
     Allow from all
   </IfModule>
 </FilesMatch>
+
+# A Meta lê a política de privacidade pedindo só um pedaço (Range) e espera resposta 200, não 206.
+<IfModule mod_headers.c>
+  <Files "privacidade.html">
+    RequestHeader unset Range
+  </Files>
+</IfModule>
