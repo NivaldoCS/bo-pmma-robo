@@ -119,6 +119,7 @@ Salve o arquivo.
 | Problema | O que fazer |
 |---|---|
 | A Meta não verifica o webhook | Abra o endereço no Safari: se der **503**, falta o `config.php`. Confira se a senha está igual nos dois lugares e se o endereço abre com https. |
+| O robô não responde e o `dados/diagnostico.txt` não ganha linha nova | O usuário do sistema **bo-robo** precisa ter **acesso total à conta do WhatsApp** (Configurações do negócio › Contas › Contas do WhatsApp › a conta do número › Atribuir pessoas). Depois abra `https://SEU-ENDERECO/?verificar=SEU_TOKEN_DE_VERIFICACAO&conta=ID_DA_CONTA&acao=assinar` e confira `"success": true`. |
 | O robô não responde | 1) O app está em modo **Ativo**? 2) O campo **messages** está assinado? 3) O seu número está em `numeros_autorizados`? 4) O nome de exibição já foi aprovado? |
 | A Meta pede cartão ou forma de pagamento | Me avise antes de cadastrar qualquer coisa. As respostas do robô entram na faixa grátis, mas a Meta muda as regras às vezes. |
 | Responde para outro número | Não acontece: números fora da lista são ignorados, sem resposta. |
