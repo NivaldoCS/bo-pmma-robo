@@ -1,5 +1,10 @@
 # Só o index.php pode ser aberto. config.php, src/ e dados/ ficam bloqueados.
 Options -Indexes
+
+# Desliga as regras de reescrita do portal (public_html/.htaccess), que senão valem aqui também.
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+</IfModule>
 DirectoryIndex index.php
 
 <FilesMatch ".*">
