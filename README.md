@@ -26,6 +26,7 @@ Robô de WhatsApp para preencher o relatório de ocorrência do 2º Pelotão (35
 - **Mensagens repetidas da Meta:** só fica guardado o hash do ID da mensagem, por 2 dias, para ignorar a repetição.
 - **Registro de erros:** nunca grava o conteúdo das mensagens.
 - **Arquivos protegidos:** o `.htaccess` bloqueia `config.php`, `src/` e `dados/`. O `config.php` pode ficar fora da pasta pública, como `../bo-pmma-robo-config.php`.
+- **Limite grátis:** conta as mensagens enviadas no mês e, ao chegar em `limite_mensal` (900, abaixo das 1.000 grátis da Meta), manda um aviso e para até o dia 1º.
 - **Fora do robô:** áudio, foto e documento não são aceitos nem guardados.
 
 ## Arquivos
@@ -39,7 +40,8 @@ src/Relatorio.php    monta o relatório no modelo do grupo
 src/Conversa.php     etapas, validações (data, hora, coordenadas)
 src/Armazem.php      conversa em andamento, cifrada e temporária
 src/WhatsApp.php     assinatura, leitura e envio pela Cloud API
-src/Webhook.php      respostas HTTP (verificação, POST)
+src/Webhook.php      respostas HTTP (verificação, POST) e envio
+src/Limite.php       para antes de sair das mensagens grátis do mês
 tests/               testes (dados fictícios)
 docs/PASSO_A_PASSO.md  instalação pelo iPhone
 ```

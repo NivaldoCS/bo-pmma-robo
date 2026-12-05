@@ -9,6 +9,7 @@ require __DIR__ . '/../src/Armazem.php';
 require __DIR__ . '/../src/Conversa.php';
 require __DIR__ . '/../src/WhatsApp.php';
 require __DIR__ . '/../src/Webhook.php';
+require __DIR__ . '/../src/Limite.php';
 
 $falhas = 0; $total = 0;
 function teste(string $nome, callable $f): void {
@@ -245,6 +246,25 @@ teste('responder(): ignora repetidas', function () use ($CFG) {
     $m = [['id' => 'w9', 'de' => NUM, 'tipo' => 'texto', 'texto' => 'novo']];
     igual(3, count(Webhook::responder($m, $a, $CFG)));
     igual(0, count(Webhook::responder($m, $a, $CFG)));
+});
+
+teste('limite mensal: para antes da faixa paga e avisa uma vez', function () {
+    $arq = pasta() . '/limite.json';
+    $l = new Limite($arq, 5);
+    $enviadas = [];
+    $env = function ($para, $t) use (&$enviadas) { $enviadas[] = $t; return true; };
+    igual(4, Webhook::enviar([[NUM, 'a'], [NUM, 'b'], [NUM, 'c'], [NUM, 'd']], $l, $env));
+    igual(1, Webhook::enviar([[NUM, 'e']], $l, $env));
+    igual(5, $l->enviadasNoMes());
+    igual(1, Webhook::enviar([[NUM, 'f'], [NUM, 'g']], $l, $env), 'só o aviso');
+    igual(Limite::AVISO, end($enviadas));
+    igual(0, Webhook::enviar([[NUM, 'h']], $l, $env), 'depois do aviso, silêncio');
+    igual(6, count($enviadas));
+    file_put_contents($arq, json_encode(['mes' => '2000-01', 'enviadas' => 999, 'avisado' => true]));
+    igual(1, Webhook::enviar([[NUM, 'i']], $l, $env), 'mês novo zera');
+    $grande = implode("\n", array_fill(0, 90, str_repeat('x', 100)));
+    $l2 = new Limite(pasta() . '/l.json', 2);
+    igual(1, Webhook::enviar([[NUM, $grande]], $l2, $env), 'texto de 3 partes não cabe em 2: só aviso');
 });
 
 echo "\n{$total} testes, {$falhas} falha(s)\n";
