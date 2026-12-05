@@ -20,7 +20,23 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET' && isset($_GET['atualizar']) &&
     && hash_equals((string) $cfg['token_verificacao'], (string) $_GET['atualizar'])) {
     header('Content-Type: text/plain; charset=utf-8');
     $zip = __DIR__ . '/atualizacao.zip';
-    if (!is_file($zip)) { echo "Envie o arquivo atualizacao.zip para esta pasta e abra este endereço de novo.\n"; exit; }
+    if (!is_file($zip)) {
+        // sem ZIP: baixa os modelos em PDF que faltarem (grandes demais para o Web FTP), conferindo o SHA-256
+        $modelos = ['bo.pdf' => 'b96479a426cd17b77a6bb96f5094b20d9fce8737ea3306c21d299cc7113db84d', 'envolvidos-veiculos.pdf' => 'a2dcaae90231aa11ee03e871f0c621e082f3065bb153582325e8f228ca6bd7c7'];
+        if (!is_dir(__DIR__ . '/modelos')) mkdir(__DIR__ . '/modelos', 0755, true);
+        foreach ($modelos as $arq => $hash) {
+            $destino = __DIR__ . '/modelos/' . $arq;
+            if (is_file($destino) && hash_file('sha256', $destino) === $hash) { echo "{$arq}: já instalado\n"; continue; }
+            $ch = curl_init('https://raw.githubusercontent.com/NivaldoCS/bo-pmma-robo/main/modelos/' . $arq);
+            curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 60, CURLOPT_FOLLOWLOCATION => true]);
+            $dados = curl_exec($ch);
+            curl_close($ch);
+            if (!is_string($dados) || hash('sha256', $dados) !== $hash) { echo "{$arq}: falhou o download (tente de novo)\n"; continue; }
+            file_put_contents($destino, $dados);
+            echo "{$arq}: baixado\n";
+        }
+        exit;
+    }
     if (!class_exists('ZipArchive')) { echo "O PHP deste servidor não tem a extensão zip. Me avise.\n"; exit; }
     $z = new ZipArchive();
     if ($z->open($zip) !== true) { echo "Não consegui abrir o atualizacao.zip (arquivo incompleto?). Envie de novo.\n"; exit; }
@@ -39,7 +55,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET' && isset($_GET['atualizar']) &&
     }
     $z->close();
     unlink($zip);
-    echo "Atualização concluída: {$ok} arquivos.\n";
+    echo "Atualização concluída: {$ok} arquivos.\nAbra este mesmo endereço mais uma vez para completar.\n";
     if ($pulados) echo 'Ignorados: ' . implode(', ', $pulados) . "\n";
     exit;
 }
