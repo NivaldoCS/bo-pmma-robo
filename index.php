@@ -25,7 +25,18 @@ date_default_timezone_set((string) ($cfg['fuso'] ?? 'America/Fortaleza'));
 
 try {
     $corpo = (string) file_get_contents('php://input');
-    $r = Webhook::tratar($_SERVER['REQUEST_METHOD'] ?? 'GET', $_GET, $corpo, (string) ($_SERVER['HTTP_X_HUB_SIGNATURE_256'] ?? ''), $cfg);
+    $assinatura = (string) ($_SERVER['HTTP_X_HUB_SIGNATURE_256'] ?? '');
+    $r = Webhook::tratar($_SERVER['REQUEST_METHOD'] ?? 'GET', $_GET, $corpo, $assinatura, $cfg);
+
+    // diagnóstico (sem conteúdo das mensagens, últimas 50 linhas); desligue com 'diagnostico' => false
+    if ($cfg['diagnostico'] ?? true) {
+        $linha = Webhook::diagnostico($_SERVER['REQUEST_METHOD'] ?? 'GET', $corpo, $assinatura, $cfg, $r);
+        if ($linha !== '') {
+            $arqDiag = (string) ($cfg['pasta_dados'] ?? __DIR__ . '/dados') . '/diagnostico.txt';
+            $linhas = is_file($arqDiag) ? array_slice(file($arqDiag) ?: [], -49) : [];
+            @file_put_contents($arqDiag, implode('', $linhas) . $linha, LOCK_EX);
+        }
+    }
 
     // responde logo à Meta (ela reenvia se demorar) e processa depois
     http_response_code($r['status']);
