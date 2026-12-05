@@ -27,6 +27,9 @@ return [
     // 900 deixa folga. Ao chegar no limite, ele avisa uma vez e para até o dia 1º.
     'limite_mensal' => 900,
 
+    // Contato mostrado na página de privacidade (endereço/?privacidade). Pode deixar em branco.
+    'contato' => '',
+
     'fuso' => 'America/Fortaleza',
 
     // Depois de quantas horas sem mensagem o BO em andamento é apagado.

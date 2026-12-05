@@ -267,5 +267,15 @@ teste('limite mensal: para antes da faixa paga e avisa uma vez', function () {
     igual(1, Webhook::enviar([[NUM, $grande]], $l2, $env), 'texto de 3 partes não cabe em 2: só aviso');
 });
 
+teste('página de privacidade pública, sem dados', function () use ($CFG) {
+    $r = Webhook::tratar('GET', ['privacidade' => ''], '', '', $CFG + ['contato' => 'a@b.com']);
+    igual(200, $r['status']);
+    contem('Política de privacidade', $r['corpo']);
+    contem('a@b.com', $r['corpo']);
+    contem('cancelar', $r['corpo']);
+    igual([], $r['mensagens']);
+    igual(403, Webhook::tratar('GET', [], '', '', $CFG)['status'], 'sem o parâmetro continua 403');
+});
+
 echo "\n{$total} testes, {$falhas} falha(s)\n";
 exit($falhas ? 1 : 0);

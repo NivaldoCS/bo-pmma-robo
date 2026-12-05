@@ -29,7 +29,7 @@ try {
 
     // responde logo à Meta (ela reenvia se demorar) e processa depois
     http_response_code($r['status']);
-    header('Content-Type: text/plain; charset=utf-8');
+    header('Content-Type: ' . ($r['tipo'] ?? 'text/plain; charset=utf-8'));
     echo $r['corpo'];
     if (!$r['mensagens']) exit;
     if (function_exists('fastcgi_finish_request')) fastcgi_finish_request();
