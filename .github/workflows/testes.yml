@@ -1,0 +1,19 @@
+name: testes
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  testes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: NivaldoCS/bo-pmma
+          path: bo-pmma-site
+      - name: Sintaxe PHP
+        run: for f in index.php config.exemplo.php src/*.php tests/*.php; do php -l "$f"; done
+      - name: Testes do robô
+        run: php tests/rodar.php
+      - name: Ida e volta com o importador do site
+        run: BO_PMMA_DIR=bo-pmma-site node --test tests/ida_e_volta.mjs

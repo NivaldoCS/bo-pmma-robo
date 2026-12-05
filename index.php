@@ -1,0 +1,48 @@
+<?php
+declare(strict_types=1);
+
+// Robô do BO PMMA – webhook da WhatsApp Cloud API.
+// Não mostra página nenhuma: só responde à Meta, e só conversa com os números autorizados.
+
+ini_set('display_errors', '0');
+header('X-Robots-Tag: noindex, nofollow');
+header('Cache-Control: no-store');
+
+require __DIR__ . '/src/Rotulos.php';
+require __DIR__ . '/src/Relatorio.php';
+require __DIR__ . '/src/Armazem.php';
+require __DIR__ . '/src/Conversa.php';
+require __DIR__ . '/src/WhatsApp.php';
+require __DIR__ . '/src/Webhook.php';
+
+// config fora da pasta pública, se existir; senão, ao lado (protegida pelo .htaccess)
+$arqConfig = is_file(__DIR__ . '/../bo-pmma-robo-config.php') ? __DIR__ . '/../bo-pmma-robo-config.php' : __DIR__ . '/config.php';
+if (!is_file($arqConfig)) { http_response_code(503); exit; }
+$cfg = require $arqConfig;
+if (!is_array($cfg)) { http_response_code(503); exit; }
+date_default_timezone_set((string) ($cfg['fuso'] ?? 'America/Fortaleza'));
+
+try {
+    $corpo = (string) file_get_contents('php://input');
+    $r = Webhook::tratar($_SERVER['REQUEST_METHOD'] ?? 'GET', $_GET, $corpo, (string) ($_SERVER['HTTP_X_HUB_SIGNATURE_256'] ?? ''), $cfg);
+
+    // responde logo à Meta (ela reenvia se demorar) e processa depois
+    http_response_code($r['status']);
+    header('Content-Type: text/plain; charset=utf-8');
+    echo $r['corpo'];
+    if (!$r['mensagens']) exit;
+    if (function_exists('fastcgi_finish_request')) fastcgi_finish_request();
+    else { header('Content-Length: ' . strlen($r['corpo'])); header('Connection: close'); @ob_end_flush(); flush(); }
+    ignore_user_abort(true);
+
+    $armazem = new Armazem((string) ($cfg['pasta_dados'] ?? __DIR__ . '/dados'), (string) $cfg['app_secret'], (int) ($cfg['expira_horas'] ?? 6) * 3600);
+    $armazem->limpar();
+    $zap = new WhatsApp((string) $cfg['token_acesso'], (string) $cfg['id_numero'], (string) ($cfg['graph_versao'] ?? 'v23.0'));
+    foreach (Webhook::responder($r['mensagens'], $armazem, $cfg) as [$para, $texto]) {
+        $zap->enviarTexto($para, $texto);
+    }
+} catch (Throwable $e) {
+    // sem conteúdo da conversa no registro
+    error_log('bo-pmma-robo: erro ' . get_class($e) . ' em ' . basename($e->getFile()) . ':' . $e->getLine());
+    if (!headers_sent()) http_response_code(500);
+}

@@ -1,0 +1,62 @@
+# Robô do BO PMMA (WhatsApp)
+
+Robô de WhatsApp para preencher o relatório de ocorrência do 2º Pelotão (35º BPM) pelo próprio WhatsApp. Ele faz as perguntas em 7 etapas curtas e devolve o **relatório no modelo do grupo**. Você cola esse relatório no site [BO PMMA](https://github.com/NivaldoCS/bo-pmma), em **Criar BO pelo WhatsApp**, e o site gera o PDF no celular, como já faz hoje.
+
+- **Uso pessoal:** só responde aos números autorizados no `config.php`. Os outros são ignorados.
+- **Custo:** roda numa hospedagem PHP comum (Locaweb Hospedagem GO) e usa a WhatsApp Cloud API da Meta. As respostas a quem escreveu para o robô entram na faixa grátis da Meta.
+- **Separado:** não acessa o portal nem nenhum banco de dados.
+
+## Como funciona a conversa
+
+| Você manda | O robô faz |
+|---|---|
+| `novo` | Começa um BO em 7 etapas: Fato, Local, Equipe, Envolvidos, Veículos/objetos, Procedimento e Histórico. Cada etapa traz um modelo para copiar e preencher. |
+| um relatório colado | Lê os campos e pergunta só o que faltar. |
+| a localização (📎 › Localização) | Anota as coordenadas. |
+| `HORA: 14:30` (na revisão) | Corrige o campo e mostra o relatório de novo. |
+| `ver` / `voltar` / `pular` | Mostra como está o BO, volta uma etapa ou pula uma etapa sem campo obrigatório. |
+| `ok` | Encerra e apaga os dados do servidor. |
+| `cancelar` | Apaga tudo. |
+
+## Segurança
+
+- **Webhook:** só aceita requisições com a assinatura `X-Hub-Signature-256` válida, feita com a chave secreta do app. Abrir o endereço no navegador não mostra nada (403).
+- **Números:** só conversa com os números de `numeros_autorizados`. A comparação aceita os números do Brasil com e sem o 9.
+- **Dados guardados:** o BO em andamento fica cifrado (AES-256-GCM) em `dados/`. O nome do arquivo não revela o número. Tudo é apagado no `ok`/`cancelar` ou após `expira_horas` sem mensagem.
+- **Mensagens repetidas da Meta:** só fica guardado o hash do ID da mensagem, por 2 dias, para ignorar a repetição.
+- **Registro de erros:** nunca grava o conteúdo das mensagens.
+- **Arquivos protegidos:** o `.htaccess` bloqueia `config.php`, `src/` e `dados/`. O `config.php` pode ficar fora da pasta pública, como `../bo-pmma-robo-config.php`.
+- **Fora do robô:** áudio, foto e documento não são aceitos nem guardados.
+
+## Arquivos
+
+```
+index.php            entrada do webhook
+.htaccess            só o index.php fica acessível
+config.exemplo.php   modelo do config.php (chaves e números)
+src/Rotulos.php      lê "RÓTULO: valor" (mesmos rótulos do site)
+src/Relatorio.php    monta o relatório no modelo do grupo
+src/Conversa.php     etapas, validações (data, hora, coordenadas)
+src/Armazem.php      conversa em andamento, cifrada e temporária
+src/WhatsApp.php     assinatura, leitura e envio pela Cloud API
+src/Webhook.php      respostas HTTP (verificação, POST)
+tests/               testes (dados fictícios)
+docs/PASSO_A_PASSO.md  instalação pelo iPhone
+```
+
+## Instalação
+
+Veja **[docs/PASSO_A_PASSO.md](docs/PASSO_A_PASSO.md)**. Para gerar o pacote da hospedagem:
+
+```
+./ferramentas/empacotar.sh   # cria dist/bo-pmma-robo.zip
+```
+
+Requisitos: PHP 8.0 ou mais novo, com `openssl`, `curl` e `mbstring`, e HTTPS no endereço.
+
+## Testes
+
+```
+php tests/rodar.php
+BO_PMMA_DIR=../bo-pmma node --test tests/ida_e_volta.mjs   # o site importa o relatório do robô
+```
