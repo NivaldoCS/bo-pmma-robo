@@ -277,5 +277,17 @@ teste('página de privacidade pública, sem dados', function () use ($CFG) {
     igual(403, Webhook::tratar('GET', [], '', '', $CFG)['status'], 'sem o parâmetro continua 403');
 });
 
+teste('diagnóstico sem conteúdo', function () use ($CFG) {
+    $corpo = json_encode(['entry' => [['changes' => [['field' => 'messages', 'value' => ['messages' => [
+        ['id' => 'a', 'from' => NUM, 'type' => 'text', 'text' => ['body' => 'SEGREDO']],
+        ['id' => 'b', 'from' => '5511900009876', 'type' => 'text', 'text' => ['body' => 'x']]]]]]]]]);
+    $sig = 'sha256=' . hash_hmac('sha256', $corpo, 'segredo-teste');
+    $l = Webhook::diagnostico('POST', $corpo, $sig, $CFG, Webhook::tratar('POST', [], $corpo, $sig, $CFG));
+    contem('HTTP 200 | ok', $l); contem('mensagens 2 | autorizadas 1', $l); contem('...9876', $l);
+    if (str_contains($l, 'SEGREDO') || str_contains($l, NUM)) throw new Exception('vazou conteúdo');
+    contem('assinatura nao confere', Webhook::diagnostico('POST', $corpo, 'sha256=x', $CFG, Webhook::tratar('POST', [], $corpo, 'sha256=x', $CFG)));
+    igual('', Webhook::diagnostico('GET', '', '', $CFG, ['status' => 403, 'mensagens' => []]));
+});
+
 echo "\n{$total} testes, {$falhas} falha(s)\n";
 exit($falhas ? 1 : 0);

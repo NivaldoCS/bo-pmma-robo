@@ -92,4 +92,27 @@ final class Webhook
 </body></html>
 HTML;
     }
+
+    /**
+     * Linha de diagnóstico de um POST, sem conteúdo de mensagem: hora, resultado,
+     * quantas mensagens vieram, quantas autorizadas e o final (4 dígitos) dos números recusados.
+     */
+    public static function diagnostico(string $metodo, string $corpo, string $assinatura, array $cfg, array $r): string
+    {
+        if ($metodo !== 'POST') return '';
+        $motivo = 'ok';
+        if ($r['status'] === 403) $motivo = $assinatura === '' ? 'sem assinatura' : 'assinatura nao confere (app_secret?)';
+        elseif ($r['status'] === 400) $motivo = 'json invalido';
+        $todas = [];
+        $p = json_decode($corpo, true);
+        if (is_array($p)) $todas = WhatsApp::mensagens($p);
+        $recusados = [];
+        foreach ($todas as $m) {
+            if (!WhatsApp::autorizado($m['de'], (array) ($cfg['numeros_autorizados'] ?? []))) $recusados[] = '...' . substr($m['de'], -4);
+        }
+        $eventos = is_array($p) ? count($p['entry'][0]['changes'] ?? []) : 0;
+        return sprintf("%s | HTTP %d | %s | eventos %d | mensagens %d | autorizadas %d%s\n",
+            gmdate('Y-m-d H:i:s') . 'Z', $r['status'], $motivo, $eventos, count($todas), count($r['mensagens']),
+            $recusados ? ' | recusados ' . implode(',', $recusados) : '');
+    }
 }
