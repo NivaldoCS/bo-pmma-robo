@@ -43,4 +43,22 @@ final class Webhook
         }
         return $saida;
     }
+
+    /**
+     * Envia respeitando o limite mensal. Cada pedaço de texto conta como 1 mensagem.
+     * Quando o limite acaba, manda um único aviso e para até o próximo mês.
+     * @param callable(string,string):bool $enviar
+     */
+    public static function enviar(array $pares, Limite $limite, callable $enviar): int
+    {
+        $enviadas = 0;
+        foreach ($pares as [$para, $texto]) {
+            $partes = WhatsApp::dividir($texto);
+            $r = $limite->reservar(count($partes));
+            if ($r === 'aviso') { $enviar($para, Limite::AVISO); return $enviadas + 1; }
+            if ($r === 'parado') return $enviadas;
+            foreach ($partes as $parte) { $enviar($para, $parte); $enviadas++; }
+        }
+        return $enviadas;
+    }
 }

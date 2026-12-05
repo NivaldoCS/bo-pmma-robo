@@ -23,6 +23,10 @@ return [
         '5599900000000',
     ],
 
+    // Máximo de mensagens que o robô envia por mês. A Meta dá 1.000 grátis por mês;
+    // 900 deixa folga. Ao chegar no limite, ele avisa uma vez e para até o dia 1º.
+    'limite_mensal' => 900,
+
     'fuso' => 'America/Fortaleza',
 
     // Depois de quantas horas sem mensagem o BO em andamento é apagado.

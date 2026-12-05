@@ -14,6 +14,7 @@ require __DIR__ . '/src/Armazem.php';
 require __DIR__ . '/src/Conversa.php';
 require __DIR__ . '/src/WhatsApp.php';
 require __DIR__ . '/src/Webhook.php';
+require __DIR__ . '/src/Limite.php';
 
 // config fora da pasta pública, se existir; senão, ao lado (protegida pelo .htaccess)
 $arqConfig = is_file(__DIR__ . '/../bo-pmma-robo-config.php') ? __DIR__ . '/../bo-pmma-robo-config.php' : __DIR__ . '/config.php';
@@ -35,12 +36,12 @@ try {
     else { header('Content-Length: ' . strlen($r['corpo'])); header('Connection: close'); @ob_end_flush(); flush(); }
     ignore_user_abort(true);
 
-    $armazem = new Armazem((string) ($cfg['pasta_dados'] ?? __DIR__ . '/dados'), (string) $cfg['app_secret'], (int) ($cfg['expira_horas'] ?? 6) * 3600);
+    $pasta = (string) ($cfg['pasta_dados'] ?? __DIR__ . '/dados');
+    $armazem = new Armazem($pasta, (string) $cfg['app_secret'], (int) ($cfg['expira_horas'] ?? 6) * 3600);
     $armazem->limpar();
     $zap = new WhatsApp((string) $cfg['token_acesso'], (string) $cfg['id_numero'], (string) ($cfg['graph_versao'] ?? 'v23.0'));
-    foreach (Webhook::responder($r['mensagens'], $armazem, $cfg) as [$para, $texto]) {
-        $zap->enviarTexto($para, $texto);
-    }
+    $limite = new Limite($pasta . '/limite.json', (int) ($cfg['limite_mensal'] ?? 900));
+    Webhook::enviar(Webhook::responder($r['mensagens'], $armazem, $cfg), $limite, fn ($para, $texto) => $zap->enviarTexto($para, $texto));
 } catch (Throwable $e) {
     // sem conteúdo da conversa no registro
     error_log('bo-pmma-robo: erro ' . get_class($e) . ' em ' . basename($e->getFile()) . ':' . $e->getLine());
